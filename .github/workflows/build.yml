@@ -6,6 +6,8 @@ on:
     paths:
       - BrainFix.list
       - .github/workflows/build.yml
+      - scripts/build-mrs.sh
+      - scripts/test-build.sh
   workflow_dispatch:
 
 permissions:
@@ -18,34 +20,24 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       MIHOMO_VERSION: v1.19.27
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
-      - name: Download official Mihomo
+        uses: actions/checkout@v7.0.1
+      - name: Download and verify official Mihomo
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --location --retry 3 \
+          curl --fail --silent --show-error --location --retry 3 --max-time 180 \
             "https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_VERSION}/mihomo-linux-amd64-compatible-${MIHOMO_VERSION}.gz" \
             -o "$RUNNER_TEMP/mihomo.gz"
+          echo "36850c946615f5c712946b62dbbbd06f6941d6d8a7543b315198bcb24ada3ea9  $RUNNER_TEMP/mihomo.gz" | sha256sum --check
           gzip -dc "$RUNNER_TEMP/mihomo.gz" > "$RUNNER_TEMP/mihomo"
           chmod +x "$RUNNER_TEMP/mihomo"
           "$RUNNER_TEMP/mihomo" -v
-      - name: Convert rules
-        run: |
-          set -euo pipefail
-          "$RUNNER_TEMP/mihomo" convert-ruleset domain text BrainFix.list BrainFix.mrs
-          test -s BrainFix.mrs
-      - name: Publish MRS
-        run: |
-          set -euo pipefail
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add BrainFix.mrs
-          if git diff --cached --quiet; then
-            echo 'No changes'
-          else
-            git commit -m 'Update BrainFix.mrs'
-            git push
-          fi
+      - name: Test concurrent edits and obsolete builds
+        run: bash scripts/test-build.sh "$RUNNER_TEMP/mihomo"
+      - name: Build and publish latest source
+        if: github.ref == 'refs/heads/main'
+        run: bash scripts/build-mrs.sh "$RUNNER_TEMP/mihomo" "$GITHUB_SHA"
