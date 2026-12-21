@@ -1,0 +1,43 @@
+name: Build Direct MRS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Direct.list
+      - .github/workflows/build-direct.yml
+      - scripts/build-direct-mrs.sh
+      - scripts/test-direct-build.sh
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: direct-mrs
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MIHOMO_VERSION: v1.19.27
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+      - name: Download and verify official Mihomo
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 --max-time 180 \
+            "https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_VERSION}/mihomo-linux-amd64-compatible-${MIHOMO_VERSION}.gz" \
+            -o "$RUNNER_TEMP/mihomo.gz"
+          echo "36850c946615f5c712946b62dbbbd06f6941d6d8a7543b315198bcb24ada3ea9  $RUNNER_TEMP/mihomo.gz" | sha256sum --check
+          gzip -dc "$RUNNER_TEMP/mihomo.gz" > "$RUNNER_TEMP/mihomo"
+          chmod +x "$RUNNER_TEMP/mihomo"
+          "$RUNNER_TEMP/mihomo" -v
+      - name: Test concurrent edits and obsolete builds
+        run: bash scripts/test-direct-build.sh "$RUNNER_TEMP/mihomo"
+      - name: Build and publish latest source
+        if: github.ref == 'refs/heads/main'
+        run: bash scripts/build-direct-mrs.sh "$RUNNER_TEMP/mihomo" "$GITHUB_SHA"
